@@ -1,0 +1,91 @@
+# Binance AI 量化交易系统配置 v2
+# AI + 传统指标集成 + 增强版特征工程
+
+system:
+  name: "Binance AI Quant v2"
+  version: "2.0.0"
+  mode: "backtest"  # backtest | paper | live
+  log_level: "INFO"
+
+binance:
+  api_key: ""
+  api_secret: ""
+  testnet: true
+  symbol: "BTCUSDT"
+  timeframe: "1h"
+  max_klines: 20000
+  symbols: ["BTCUSDT", "ETHUSDT", "BNBUSDT"]
+  proxy: ""  # HTTP代理，如 http://127.0.0.1:7890
+
+data:
+  db_path: "data/historical/klines.db"
+  csv_dir: "data/historical/csv"
+  update_interval_minutes: 60
+
+features:
+  # 现在所有特征自动启用（FeatureEngineer v2 默认计算全部 50+ 特征）
+  # 此列表保留用于兼容性
+  technical: []
+  market: []
+  sentiment:
+    enabled: false
+    source: "binance_square"
+
+model:
+  type: "lightgbm"
+  version: 2
+  target: "next_4h_direction"  # UP / DOWN / FLAT
+  target_horizon: 4            # 预测未来4根K线（4h）
+  lookback_hours: 48
+  threshold_pct: 0.003         # 最小涨跌幅阈值
+  dynamic_threshold_multiplier: 0.5  # ATR动态阈值倍数
+  train:
+    test_size: 0.15
+    validation_size: 0.10
+    retrain_interval_days: 7
+  lightgbm:
+    # ========== 增强参数 ==========
+    num_leaves: 63              # 从31→63，增加模型容量
+    max_depth: 8                # 新增：防止过拟合
+    learning_rate: 0.03         # 从0.05→0.03，更精细
+    n_estimators: 800           # 从500→800，更多树
+    early_stopping_rounds: 80   # 从50→80，更耐心
+    feature_fraction: 0.7       # 列采样
+    bagging_fraction: 0.7       # 行采样
+    min_child_samples: 20       # 叶子节点最小样本数
+    min_child_weight: 5.0       # 叶子节点最小权重和
+    lambda_l1: 0.1              # L1正则化（新增）
+    lambda_l2: 0.3              # L2正则化（新增）
+    min_split_gain: 0.01        # 分裂最小增益（新增）
+    class_weight: "balanced"
+
+strategy:
+  # === AI 信号阈值 ===
+  prediction_threshold: 0.40    # 从0.50降到0.40，增加信号数量
+  # === 传统指标集成 ===
+  traditional_weight: 0.20      # 传统信号权重
+
+  # === 仓位管理 ===
+  position_size_percent: 0.03  # 基准仓位 3%
+  max_positions: 3
+
+  # === 风控 ===
+  stop_loss_percent: 0.05      # 止损 5%
+  take_profit_percent: 0.06      # 从12%降到6%（1h级别，12%太激进）
+  trailing_stop: true
+  trailing_activation_percent: 0.03
+  max_daily_loss_percent: 0.08
+  max_drawdown_percent: 0.15
+
+backtest:
+  initial_capital: 10000
+  trading_fee_percent: 0.001
+  slippage_percent: 0.0005
+  start_date: "2025-01-01"
+  end_date: "2026-12-31"
+
+web:
+  host: "127.0.0.1"
+  port: 8888
+  debug: false
+  refresh_interval_seconds: 30

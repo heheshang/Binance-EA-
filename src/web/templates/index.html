@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Binance AI Quant Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f0f1a;
+    --card: #1a1a2e;
+    --accent: #00d4aa;
+    --accent2: #7c3aed;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --up: #22c55e;
+    --down: #ef4444;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 20px;
+  }
+  h1 { font-size: 1.5em; margin-bottom: 8px; }
+  .subtitle { color: var(--muted); font-size: 0.9em; margin-bottom: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .card {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 20px;
+    border: 1px solid rgba(255,255,255,0.05);
+  }
+  .card .label { font-size: 0.75em; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .card .value { font-size: 1.5em; font-weight: 700; margin-top: 4px; }
+  .card .value.up { color: var(--up); }
+  .card .value.down { color: var(--down); }
+  .card .change { font-size: 0.85em; margin-top: 2px; }
+  .signal-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-weight: 600;
+    font-size: 0.9em;
+  }
+  .signal-badge.UP { background: rgba(34,197,94,0.2); color: var(--up); }
+  .signal-badge.DOWN { background: rgba(239,68,68,0.2); color: var(--down); }
+  .signal-badge.FLAT { background: rgba(100,116,139,0.2); color: var(--muted); }
+  .chart-container { background: var(--card); border-radius: 12px; padding: 20px; margin-bottom: 24px; border: 1px solid rgba(255,255,255,0.05); }
+  .chart-container h3 { margin-bottom: 12px; font-size: 1em; }
+  canvas { width: 100% !important; height: 400px !important; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 16px; }
+  .stat-item { background: rgba(255,255,255,0.03); border-radius: 8px; padding: 12px; }
+  .stat-item .stat-label { font-size: 0.75em; color: var(--muted); }
+  .stat-item .stat-value { font-size: 1.1em; font-weight: 600; margin-top: 2px; }
+  button {
+    background: var(--accent);
+    color: #000;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+  button:hover { opacity: 0.9; }
+  button.danger { background: var(--down); color: white; }
+  button.secondary { background: var(--card); color: var(--text); border: 1px solid rgba(255,255,255,0.1); }
+  .tools { display: flex; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; align-items: center; }
+  .tools label { font-size: 0.85em; color: var(--muted); }
+  .tools input, .tools select {
+    background: var(--card); color: var(--text); border: 1px solid rgba(255,255,255,0.1);
+    padding: 8px 12px; border-radius: 6px; font-size: 0.9em;
+  }
+  .trades-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+  .trades-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .trades-table td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+  .loading { text-align: center; color: var(--muted); padding: 40px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+  .tabs button { background: transparent; color: var(--muted); padding: 8px 16px; font-weight: 500; }
+  .tabs button.active { background: var(--card); color: var(--text); }
+  @media (max-width: 768px) {
+    body { padding: 12px; }
+    .grid { grid-template-columns: 1fr 1fr; }
+    canvas { height: 250px !important; }
+  }
+</style>
+</head>
+<body>
+<h1>🤖 Binance AI Quant</h1>
+<svg style="display:none"><defs><linearGradient id="grad-up" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgba(34,197,94,0.2)"/><stop offset="100%" stop-color="rgba(34,197,94,0)"/></linearGradient><linearGradient id="grad-down" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgba(239,68,68,0.2)"/><stop offset="100%" stop-color="rgba(239,68,68,0)"/></linearGradient></defs></svg>
+
+<div class="grid" id="ticker-cards">
+  <div class="card"><div class="label">BTCUSDT</div><div class="value" id="ticker-price">—</div><div class="change" id="ticker-change"></div></div>
+  <div class="card"><div class="label">AI 信号</div><div id="signal-display"><span class="signal-badge FLAT">等待中…</span></div><div class="change" id="signal-confidence"></div></div>
+  <div class="card"><div class="label">策略</div><div class="value" id="strategy-mode">回测模式</div></div>
+  <div class="card"><div class="label">状态</div><div class="value" id="status-indicator" style="font-size:1em;">🟢 在线</div></div>
+</div>
+
+<div class="tools">
+  <label>交易对</label>
+  <select id="symbol-select"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option></select>
+  <label>周期</label>
+  <select id="timeframe-select"><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option></select>
+  <button onclick="refreshData()">🔄 刷新</button>
+</div>
+
+<div class="tabs">
+  <button class="active" onclick="switchTab('chart',this)">📊 K线图</button>
+  <button onclick="switchTab('backtest',this)">📈 回测</button>
+  <button onclick="switchTab('trades',this)">📋 交易记录</button>
+</div>
+
+<div id="tab-chart" class="tab-content">
+  <div class="chart-container">
+    <h3>K线 & 均线</h3>
+    <div class="loading" id="chart-loading">加载数据中...</div>
+    <canvas id="klineChart" style="display:none;"></canvas>
+  </div>
+  <div class="chart-container">
+    <h3>RSI</h3>
+    <canvas id="rsiChart"></canvas>
+  </div>
+</div>
+
+<div id="tab-backtest" class="tab-content" style="display:none;">
+  <div class="tools">
+    <label>初始资金(USDT)</label>
+    <input id="bt-capital" type="number" value="10000" style="width:100px;">
+    <label>K线数</label>
+    <input id="bt-klines" type="number" value="2000" style="width:80px;">
+    <button onclick="runBacktest()">▶ 运行回测</button>
+  </div>
+  <div id="bt-loading" class="loading" style="display:none;">回测进行中，这可能需要一些时间...</div>
+  <div id="bt-results" style="display:none;">
+    <div class="stats-grid" id="bt-stats"></div>
+    <div class="chart-container" style="margin-top:16px;">
+      <h3>权益曲线</h3>
+      <canvas id="equityChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<div id="tab-trades" class="tab-content" style="display:none;">
+  <div class="chart-container">
+    <h3>最近交易记录</h3>
+    <div id="trades-content"><p style="color:var(--muted);">运行回测后将显示交易记录</p></div>
+  </div>
+</div>
+
+<script>
+let klineChart = null;
+let rsiChart = null;
+let equityChart = null;
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
+  document.getElementById('tab-' + name).style.display = 'block';
+  // 调整 chart 大小
+  setTimeout(() => {
+    if (klineChart) klineChart.resize();
+    if (equityChart) equityChart.resize();
+  }, 100);
+}
+
+async function fetchJSON(url) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(await resp.text());
+  return resp.json();
+}
+
+async function refreshData() {
+  const symbol = document.getElementById('symbol-select').value;
+  const timeframe = document.getElementById('timeframe-select').value;
+
+  // Ticker
+  const ticker = await fetchJSON('/api/ticker');
+  if (ticker && ticker.last) {
+    document.getElementById('ticker-price').textContent = '$' + ticker.last.toLocaleString(undefined, {minimumFractionDigits:2});
+    const chg = ticker.change_pct || 0;
+    const el = document.getElementById('ticker-change');
+    el.textContent = (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%';
+    el.style.color = chg >= 0 ? 'var(--up)' : 'var(--down)';
+  }
+
+  // Klines + Chart
+  const kdata = await fetchJSON(`/api/klines?symbol=${symbol}&timeframe=${timeframe}&limit=168`);
+  if (kdata && kdata.data) {
+    updateKlineChart(kdata.data);
+  }
+
+  // AI Signal
+  const pred = await fetchJSON(`/api/predict?symbol=${symbol}`);
+  if (pred && pred.signal) {
+    const sig = pred.signal;
+    document.getElementById('signal-display').innerHTML = `<span class="signal-badge ${sig.signal}">${sig.signal === 'UP' ? '📈 看涨' : sig.signal === 'DOWN' ? '📉 看跌' : '⏸️ 观望'}</span>`;
+    document.getElementById('signal-confidence').textContent = `置信度: ${(sig.confidence * 100).toFixed(1)}%`;
+  }
+}
+
+function updateKlineChart(data) {
+  const labels = data.map(d => {
+    const t = new Date(d.timestamp);
+    return t.toLocaleString('zh-CN', {month:'short', day:'numeric', hour:'2-digit'});
+  });
+
+  const prices = data.map(d => d.close);
+  const highs = data.map(d => d.high);
+  const lows = data.map(d => d.low);
+  const opens = data.map(d => d.open);
+  const vols = data.map(d => d.volume);
+  const ma7 = data.map(d => d.ma_7);
+  const ma25 = data.map(d => d.ma_25);
+
+  // K线价格图（使用 line 模拟 candlestick 走势）
+  if (klineChart) { klineChart.destroy(); }
+
+  const ctx = document.getElementById('klineChart');
+  ctx.style.display = 'block';
+  document.getElementById('chart-loading').style.display = 'none';
+
+  const colors = data.map(d => d.close >= d.open ? '#22c55e' : '#ef4444');
+
+  klineChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Close',
+          data: prices,
+          borderColor: '#00d4aa',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          fill: false,
+          yAxisID: 'y',
+        },
+        {
+          label: 'MA7',
+          data: ma7,
+          borderColor: '#f59e0b',
+          borderWidth: 1,
+          pointRadius: 0,
+          borderDash: [4, 4],
+          fill: false,
+          yAxisID: 'y',
+        },
+        {
+          label: 'MA25',
+          data: ma25,
+          borderColor: '#8b5cf6',
+          borderWidth: 1,
+          pointRadius: 0,
+          borderDash: [4, 4],
+          fill: false,
+          yAxisID: 'y',
+        },
+        {
+          label: '成交量',
+          data: vols,
+          backgroundColor: 'rgba(100,116,139,0.3)',
+          borderColor: 'rgba(100,116,139,0.1)',
+          pointRadius: 0,
+          fill: true,
+          yAxisID: 'y1',
+          type: 'bar',
+          order: 10,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { intersect: false, mode: 'index' },
+      plugins: {
+        legend: { labels: { color: '#e2e8f0', font: { size: 11 } } },
+        tooltip: {
+          backgroundColor: '#1a1a2e',
+          titleColor: '#e2e8f0',
+          bodyColor: '#e2e8f0',
+          borderColor: 'rgba(255,255,255,0.1)',
+          borderWidth: 1,
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#64748b', maxTicksLimit: 20, font: { size: 10 } },
+          grid: { color: 'rgba(255,255,255,0.03)' }
+        },
+        y: {
+          position: 'right',
+          ticks: { color: '#64748b', font: { size: 10 } },
+          grid: { color: 'rgba(255,255,255,0.05)' }
+        },
+        y1: {
+          position: 'left',
+          ticks: { color: '#64748b', font: { size: 10 }, display: false },
+          grid: { display: false }
+        }
+      }
+    }
+  });
+
+  // RSI chart
+  const rsiValues = data.map(d => d.rsi_14);
+  if (rsiChart) { rsiChart.destroy(); }
+  const rsiCtx = document.getElementById('rsiChart');
+  rsiChart = new Chart(rsiCtx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'RSI(14)',
+        data: rsiValues,
+        borderColor: '#7c3aed',
+        backgroundColor: 'rgba(124,58,237,0.1)',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#e2e8f0', font: { size: 11 } } },
+      },
+      scales: {
+        x: { ticks: { color: '#64748b', maxTicksLimit: 20, font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.03)' } },
+        y: {
+          min: 0, max: 100,
+          ticks: { color: '#64748b', font: { size: 10 } },
+          grid: { color: 'rgba(255,255,255,0.05)' }
+        }
+      },
+      annotation: {
+        annotations: {
+          overbought: { type: 'line', yMin: 70, yMax: 70, borderColor: '#ef4444', borderWidth: 1, borderDash: [6, 6] },
+          oversold: { type: 'line', yMin: 30, yMax: 30, borderColor: '#22c55e', borderWidth: 1, borderDash: [6, 6] }
+        }
+      }
+    }
+  });
+}
+
+async function runBacktest() {
+  const capital = document.getElementById('bt-capital').value;
+  const klines = document.getElementById('bt-klines').value;
+  const symbol = document.getElementById('symbol-select').value;
+
+  document.getElementById('bt-loading').style.display = 'block';
+  document.getElementById('bt-results').style.display = 'none';
+
+  try {
+    const result = await fetchJSON(`/api/backtest?symbol=${symbol}&limit=${klines}&initial_capital=${capital}`);
+    document.getElementById('bt-loading').style.display = 'none';
+
+    if (result.error) {
+      document.getElementById('bt-results').style.display = 'block';
+      document.getElementById('bt-stats').innerHTML = `<div style="color:var(--down)">错误: ${result.error}</div>`;
+      return;
+    }
+
+    const bt = result.backtest_result;
+    document.getElementById('bt-results').style.display = 'block';
+
+    const statsHtml = `
+      <div class="stat-item"><div class="stat-label">总交易</div><div class="stat-value">${bt.total_trades}</div></div>
+      <div class="stat-item"><div class="stat-label">胜率</div><div class="stat-value" style="color:${parseFloat(bt.win_rate) >= 0.5 ? 'var(--up)' : 'var(--down)'}">${bt.win_rate}</div></div>
+      <div class="stat-item"><div class="stat-label">总收益</div><div class="stat-value" style="color:${parseFloat(bt.total_pnl) >= 0 ? 'var(--up)' : 'var(--down)'}">${bt.total_pnl_pct}</div></div>
+      <div class="stat-item"><div class="stat-label">最大回撤</div><div class="stat-value" style="color:var(--down)">${bt.max_drawdown_pct}</div></div>
+      <div class="stat-item"><div class="stat-label">夏普比率</div><div class="stat-value">${bt.sharpe_ratio}</div></div>
+      <div class="stat-item"><div class="stat-label">盈亏比</div><div class="stat-value">${bt.profit_factor}</div></div>
+      <div class="stat-item"><div class="stat-label">初始/最终资金</div><div class="stat-value">$${bt.initial_capital} → $${parseFloat(bt.final_capital).toFixed(2)}</div></div>
+    `;
+    document.getElementById('bt-stats').innerHTML = statsHtml;
+
+    // 权益曲线
+    if (equityChart) equityChart.destroy();
+    if (bt.equity_curve && bt.equity_curve.length > 0) {
+      const eqLabels = bt.equity_curve.map(e => {
+        const t = new Date(e.timestamp);
+        return t.toLocaleDateString('zh-CN');
+      });
+      const eqValues = bt.equity_curve.map(e => e.equity);
+
+      const eqCtx = document.getElementById('equityChart');
+      equityChart = new Chart(eqCtx, {
+        type: 'line',
+        data: {
+          labels: eqLabels,
+          datasets: [{
+            label: '权益',
+            data: eqValues,
+            borderColor: '#00d4aa',
+            backgroundColor: 'rgba(0,212,170,0.1)',
+            borderWidth: 2,
+            pointRadius: 0,
+            fill: true,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: '#e2e8f0' } },
+          },
+          scales: {
+            x: { ticks: { color: '#64748b', maxTicksLimit: 20, font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.03)' } },
+            y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } }
+          }
+        }
+      });
+    }
+
+    // 交易记录
+    if (bt.trades && bt.trades.length > 0) {
+      let html = '<table class="trades-table"><thead><tr><th>时间</th><th>方向</th><th>入场</th><th>出场</th><th>盈亏</th><th>原因</th></tr></thead><tbody>';
+      for (const t of bt.trades.slice(-30).reverse()) {
+        const pnlVal = parseFloat(t.pnl);
+        html += `<tr>
+          <td>${t.entry_time ? t.entry_time.substring(0, 16) : '-'}</td>
+          <td style="color:${t.side === 'LONG' ? 'var(--up)' : 'var(--down)'}">${t.side === 'LONG' ? '📗' : '📕'} ${t.side}</td>
+          <td>$${parseFloat(t.entry_price).toFixed(2)}</td>
+          <td>$${parseFloat(t.exit_price).toFixed(2)}</td>
+          <td style="color:${pnlVal >= 0 ? 'var(--up)' : 'var(--down)'}">${pnlVal >= 0 ? '+' : ''}$${pnlVal.toFixed(2)} (${(parseFloat(t.pnl_pct)*100).toFixed(2)}%)</td>
+          <td style="color:var(--muted);font-size:0.85em;">${t.exit_reason}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+      document.getElementById('trades-content').innerHTML = html;
+    }
+
+  } catch (e) {
+    document.getElementById('bt-loading').style.display = 'none';
+    document.getElementById('bt-results').style.display = 'block';
+    document.getElementById('bt-stats').innerHTML = `<div style="color:var(--down)">错误: ${e.message}</div>`;
+  }
+}
+
+// 自动刷新
+refreshData();
+setInterval(refreshData, 60000);
+</script>
+</body>
+</html>
