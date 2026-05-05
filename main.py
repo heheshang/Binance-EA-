@@ -5,6 +5,7 @@
     python main.py --mode paper       # 模拟交易
     python main.py --mode web         # Web Dashboard
     python main.py --mode train       # 只训练模型
+    python main.py --mode optimize    # Phase2 模型优化（Optuna + 特征选择 + 集成）
 """
 import argparse
 import asyncio
@@ -180,7 +181,7 @@ def main():
     parser = argparse.ArgumentParser(description="Binance AI 量化交易系统")
     parser.add_argument(
         "--mode",
-        choices=["backtest", "paper", "web", "train"],
+        choices=["backtest", "paper", "web", "train", "optimize"],
         default="web",
         help="运行模式",
     )
@@ -206,6 +207,9 @@ def main():
         start_web(config, args.host, args.port)
     elif args.mode == "train":
         asyncio.run(train_model(config))
+    elif args.mode == "optimize":
+        from scripts.phase2_full_optimize import run_phase2
+        asyncio.run(run_phase2(config, args.symbol or "BTCUSDT", 30))
 
 
 if __name__ == "__main__":
